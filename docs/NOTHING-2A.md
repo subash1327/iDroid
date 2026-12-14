@@ -72,3 +72,11 @@ Next: fix the wait path to get delivery p50 under 5 ms (planned build 556), make
 
 ### 556 result (2026-12-15 4:27 IST)
 On the phone 556 felt worse than 555, and Spotlight and Control Center broke again. Rolled back to 555 (`adb install -r -d`). The timestamp frequency fix logged 13 MHz correctly; the timeline wait-any port (vk_sync_timeline_wait_many) is the likely regression. Next: revert only the wait-any part and keep the frequency fix.
+
+### 557 A/B (2026-12-15 ~4:50-5:00 IST)
+- 557 capture: GPU work per frame is the main cost during swipes (13-17 ms GPU, 6-8 render passes, single buffers up to 50-56 ms), ~9-10 fps; real delivery p50 0-1 ms (ruled out); 0x105 Submit waits add ~3-4 ms/frame.
+- A, `IDROID_GPU_TIMESTAMPS=0`: ~22.5 fps swipes but home icons stayed blank (less drawing, so not a clean win).
+- B, timestamps on + `PANVK_DEBUG=noafbc`: 5.8-6.3 ms GPU per swap, but the run was contaminated by a slow boot; needs a clean rerun.
+- Home icons appear slowly after a cold boot (~2+ min) on 557.
+- Write args files via adb push + su cp (not inline printf through su; the escapes get lost). Restore to 555: `adb install -r -d idroid-nothing-2a-555.apk` and remove files/gpu-host.args and files/ikernel.args.
+- Next: clean noafbc rerun, find the costly passes with M2V_TRACE_PASSES, investigate 0x105 Submit blocking.
