@@ -30,3 +30,4 @@ drivers). For build instructions, architecture overview, and test commands, see
   root, `gpu-host`'s performance hint session (83–93 frames a second on a Home Screen drag
   without it, 100–109 with it), the fewer bytes synced and copied in per frame (announced
   host writes), and the D-Series on the Pixel 10 Pro (101–109 on the same drags).
+- [The Nothing Phone (2a): Mali-G610 MC4 on the Dimensity 7200 Pro](nothing-2a-mali-g610-mc4.md) — the 2a's vendor driver is below the floor (no `shaderInt64`, no `VK_EXT_external_memory_host`), why PanVK on kbase needs no core-count setting, and what is still to verify on the phone.
