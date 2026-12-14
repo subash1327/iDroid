@@ -351,6 +351,10 @@ public final class SettingsActivity extends Activity {
             ui.switchRow(guest, getString(R.string.settings_camera), getString(R.string.settings_camera_detail),
                     prefs.getBoolean(CameraLink.ENABLED, true),
                     (button, checked) -> prefs.edit().putBoolean(CameraLink.ENABLED, checked).apply());
+            ui.switchRow(guest, "Performance mode (root)",
+                    "While iDroid is in front, root kills cached background apps and gives iDroid's processes the top-app CPUs, a uclamp floor and a low oom_score_adj; all put back when it leaves. Needs Magisk su.",
+                    PerfMode.enabled(this),
+                    (button, checked) -> prefs.edit().putBoolean(PerfMode.KEY, checked).apply());
             row(guest, getString(R.string.clip_title), getString(R.string.clip_detail), v -> GuestClipboard.menu(this));
         }
         g = group(null);

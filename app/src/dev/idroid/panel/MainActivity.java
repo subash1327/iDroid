@@ -137,6 +137,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        PerfMode.recover(this);
         if (!Device.current(this).ios()) WifiLink.stop();
         if (Setup.needed(this)) {  // a device not set up yet: the guide first
             startActivity(new android.content.Intent(this, SetupActivity.class));
@@ -597,6 +598,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        PerfMode.start(this);
         resumed = true;
         syncMacDisplay();
         if (quickActions != null) quickActions.setActive(!isInPictureInPictureMode());
@@ -613,6 +615,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        PerfMode.stop(this);
         resumed = false;
         returnKey.cancel();
         View decor = getWindow().peekDecorView();
