@@ -13,7 +13,7 @@ import java.util.concurrent.Executors;
 /**
  * Performance mode (root): while the panel is in front, through su, cached background apps are
  * killed (am kill-all), other background app processes are asked to release memory (am send-trim-memory, never system, launcher, keyboard or Magisk), and iDroid's own processes (the app, gpu-host, every libikernel.so) are
- * put in the top-app cpuset with oom_score_adj -800, and the top-app group gets a uclamp floor.
+ * put in the top-app cpuset with oom_score_adj -900, and the top-app group gets a uclamp floor.
  * Everything changed is recorded by the script and put back on pause, on exit, and, if the app
  * died first, at the next start. Off unless su answers; on by default on the Nothing Phone (2a).
  */
@@ -85,7 +85,7 @@ final class PerfMode {
         "    if ! grep -qs \"^$pid \" \"$S/oom\"; then",
         "      echo \"$pid $(cat /proc/$pid/oom_score_adj 2>/dev/null)\" >> \"$S/oom\"",
         "    fi",
-        "    echo -800 > /proc/$pid/oom_score_adj 2>/dev/null",
+        "    echo -900 > /proc/$pid/oom_score_adj 2>/dev/null",
         "    if [ -n \"$top\" ]; then",
         "      if ! grep -qs \"^$pid \" \"$S/cpu\"; then",
         "        old=$(grep cpuset /proc/$pid/cgroup 2>/dev/null | head -1 | cut -d: -f3)",
@@ -101,6 +101,14 @@ final class PerfMode {
         "    echo 30.00 > \"$f\" 2>/dev/null || echo 30 > \"$f\" 2>/dev/null",
         "    break",
         "  done",
+        "}",
+        "",
+        "GED=/sys/kernel/ged/hal/gpu_boost_level",
+        "boost() {",
+        "  # MTK GED GPU boost level 1 while the panel is in front; the old value is put back after.",
+        "  [ -f \"$GED\" ] || return 0",
+        "  echo \"ged $(cat \"$GED\" 2>/dev/null)\" > \"$S/ged\"",
+        "  echo 1 > \"$GED\" 2>/dev/null",
         "}",
         "",
         "restore() {",
@@ -124,6 +132,10 @@ final class PerfMode {
         "  while read kind f val; do",
         "    [ \"$kind\" = ucg ] && [ -n \"$val\" ] && echo \"$val\" > \"$f\" 2>/dev/null",
         "  done < \"$S/uc\" 2>/dev/null",
+        "  if [ -f \"$S/ged\" ]; then",
+        "    read kind val < \"$S/ged\"",
+        "    echo \"${val:-0}\" > \"$GED\" 2>/dev/null",
+        "  fi",
         "  rm -rf \"$S\"",
         "}",
         "",
@@ -135,8 +147,9 @@ final class PerfMode {
         "    # perceptible, persistent and system processes alone.",
         "    am kill-all >/dev/null 2>&1",
         "    trim \"$2\"",
+        "    boost",
         "    pin \"$2\"",
-        "    ( echo $$ > \"$S/loop\"; while [ -d \"$S\" ]; do sleep 5; [ -d \"$S\" ] && pin \"$2\"; done ) >/dev/null 2>&1 &",
+        "    ( echo $$ > \"$S/loop\"; while [ -d \"$S\" ]; do sleep 5; [ -d \"$S\" ] || break; pin \"$2\"; [ -f \"$GED\" ] && [ \"$(cat \"$GED\" 2>/dev/null)\" != 1 ] && echo 1 > \"$GED\" 2>/dev/null; done ) >/dev/null 2>&1 &",
         "    ;;",
         "  stop|restore) restore ;;",
         "esac",
