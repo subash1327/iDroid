@@ -19,7 +19,7 @@ pass, a YCBCR8_420_2P IOSurface through a linear sampler, went from
 4.99 to 3.45 ms of GPU time; arithmetic instructions per fragment
 warp, scrolling the App Library, 24.5 -> 22.9.
 
-SEMANTICS_VERSION 2437 -> 2438: module words change.
+SEMANTICS_VERSION 2438 -> 2439: module words change.
 
 Upstream-Status: Pending
 Signed-off-by: Watcharapong Namsaeng <kongwatcharapongemail@gmail.com>
@@ -30,15 +30,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 20 insertions(+), 11 deletions(-)
 
 diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
-index a504fe69d49e3200fcdc370b31aa57a17ce601b3..ab62527e52d742c993ccb3b77bd18635d7ceca60 100644
+index d29d073e41be00a75ab44481326940058d081630..76649025d0be93b0029b695316a33cbf40ae0776 100644
 --- a/crates/metal2vulkan/src/cache/mod.rs
 +++ b/crates/metal2vulkan/src/cache/mod.rs
 @@ -60,7 +60,7 @@ mod tests;
  /// unchanged version, and its bless records the version. Independent of the crate's version and of
  /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
  /// history.
--pub const SEMANTICS_VERSION: u32 = 2437;
-+pub const SEMANTICS_VERSION: u32 = 2438;
+-pub const SEMANTICS_VERSION: u32 = 2438;
++pub const SEMANTICS_VERSION: u32 = 2439;
  
  /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
  /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another

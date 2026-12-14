@@ -20,7 +20,7 @@ Measured on a Mali-G610 MC6 (driver r54p1) with the change before it,
 scrolling the App Library: arithmetic instructions per fragment warp
 27.5 -> 26.3, SFU 3.3 -> 3.1, load/store reads 13.3 -> 11.5.
 
-SEMANTICS_VERSION 2436 -> 2437: module words change.
+SEMANTICS_VERSION 2437 -> 2438: module words change.
 
 Upstream-Status: Pending
 Signed-off-by: Watcharapong Namsaeng <kongwatcharapongemail@gmail.com>
@@ -33,15 +33,15 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  4 files changed, 333 insertions(+), 36 deletions(-)
 
 diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
-index 5dc6062fb52282b3385d6a45d54ae0652eae86d7..a504fe69d49e3200fcdc370b31aa57a17ce601b3 100644
+index a15e3c4bc065e12e1dc83f6e4369b4d78f426b51..d29d073e41be00a75ab44481326940058d081630 100644
 --- a/crates/metal2vulkan/src/cache/mod.rs
 +++ b/crates/metal2vulkan/src/cache/mod.rs
 @@ -60,7 +60,7 @@ mod tests;
  /// unchanged version, and its bless records the version. Independent of the crate's version and of
  /// [`ARTIFACT_FORMAT_VERSION`]. The commit that bumps it says what changed; this comment keeps no
  /// history.
--pub const SEMANTICS_VERSION: u32 = 2436;
-+pub const SEMANTICS_VERSION: u32 = 2437;
+-pub const SEMANTICS_VERSION: u32 = 2437;
++pub const SEMANTICS_VERSION: u32 = 2438;
  
  /// The byte-layout version of encoded artifacts (`CompiledFunction::to_bytes` and the
  /// [`PipelineArtifact`] encodings). Every encoded artifact carries it, and a decode under another

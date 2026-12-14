@@ -226,7 +226,7 @@ index 01eed5864dcbc8fe440f0200fc5409153217a87d..718c45ec195cd7b8466e43915c534dcb
              if building.copies_over() && (unbound || self.copied > 0 || ahead) {
                  let reached = accesses.overs(interface, unbound || ahead, false);
 diff --git a/crates/metal2vulkan-runtime/src/render_encoder.rs b/crates/metal2vulkan-runtime/src/render_encoder.rs
-index a814d2e154c2bd10072deb9acd6bc21ce7c33396..1c1ec10ac180c4420b0990d8c5dbf887ee49b4ad 100644
+index 5b271db45630d300e94ebe7b5dfdc17a923c87ef..ab79fe6002d542d2a0c7477e81aa8bba28852b4e 100644
 --- a/crates/metal2vulkan-runtime/src/render_encoder.rs
 +++ b/crates/metal2vulkan-runtime/src/render_encoder.rs
 @@ -3293,7 +3293,7 @@ impl RenderCommandEncoder {
