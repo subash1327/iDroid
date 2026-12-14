@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Subash <subash@local>
+Date: Tue, 15 Dec 2026 03:40:31 +0530
+Subject: [PATCH] rt_platform: import no guest pages by their pointer on PanVK,
+ so they go as copies (Nothing Phone 2a)
+
+On the Nothing Phone (2a) a host-pointer import that kbase takes (CPU-cached,
+PanVK patch 0011) tripled the swap-to-picture time of swipes: the pages lie in
+place, CPU-cached and not IO-coherent, and every submission flushes and every
+completion invalidates the ranges it reaches. While kbase refused the pointer,
+the same pages went by a dma-buf or as a copy, which paced better.
+
+Where the app loads PanVK (IDROID_VULKAN_DRIVER_NAME names libvulkan_panfrost.so),
+a pointer import is taken as refused before it is asked, so the pages go on
+by a dma-buf or as a copy, with no import ioctl.
+---
+ .../src/rt_platform/buffer.rs                 | 22 +++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs b/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
+index 8cf08902eae91eb28d4aa85bb3faf905fe5ae0af..4a2ee20b37d3e63fe7f09fe7a16f17e68bff993d 100644
+--- a/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
++++ b/crates/reims-vgpu-vulkan/src/rt_platform/buffer.rs
+@@ -2577,9 +2577,31 @@ fn pointer_refused() -> Option<rt::Error> {
+             result: ash::vk::Result::ERROR_INVALID_EXTERNAL_HANDLE,
+         });
+     }
++    // Nothing Phone (2a), PanVK: a host-pointer import kbase takes puts the guest's pages in
++    // place, CPU-cached and not IO-coherent, and the runtime flushes and invalidates the ranges
++    // each submission reaches; swipes then took about three times as long from swap to picture
++    // as with the same pages imported as copies. As refused, so the import goes on by a
++    // dma-buf or as a copy, as it did while kbase refused the pointer.
++    if panvk_takes_no_pointer() {
++        return Some(rt::Error::Vulkan {
++            call: "vkAllocateMemory",
++            result: ash::vk::Result::ERROR_INVALID_EXTERNAL_HANDLE,
++        });
++    }
+     None
+ }
+ 
++/// Whether this process runs on PanVK (IDROID_VULKAN_DRIVER_NAME=libvulkan_panfrost.so, set by
++/// the app where it loads PanVK), whose host-pointer imports are not used (see
++/// pointer_refused).
++fn panvk_takes_no_pointer() -> bool {
++    static PANVK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *PANVK.get_or_init(|| {
++        std::env::var_os("IDROID_VULKAN_DRIVER_NAME")
++            .is_some_and(|name| name.to_string_lossy().contains("panfrost"))
++    })
++}
++
+ /// rt's import of the host's pages that hold the `length` bytes at `first`, as a no-copy buffer's
+ /// is made and counted ([`import_pages`]), as a copy that drops the GPU's writes where `access` is
+ /// read-only (the module's docs, "Read-only memory"), read once where the pages never change
