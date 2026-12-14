@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Subash R <subash1327@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:38:23 +0530
+Subject: [PATCH] kbase_kmod: decline host-pointer imports, so the guest's
+ pages go as copies again
+
+On the Nothing Phone (2a), host-pointer imports that kbase takes (CPU-cached,
+patch 0011) tripled the swap-to-picture time of swipes (22-33 ms to 72-75 ms)
+and made the frame pacing worse (median interval 16.7 ms to 41.6 ms). The GPU
+then reads and writes the guest's pages in place, CPU-cached and not
+IO-coherent (kbase COHERENCY_NONE), and every submission flushes and every
+completion invalidates the ranges it reaches through KBASE_IOCTL_MEM_SYNC.
+Refused before 0011, those pages went as copies in the runtime's own Shared
+memory, which paced better.
+
+Decline the import before any ioctl, so the runtime falls back to that copy
+as before, without the failing import ioctls.
+---
+ src/panfrost/lib/kmod/kbase_kmod.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
+index 0154e4ce387deadad3e4c13048a28624d62060c7..829e09c90e6e9c29aaa2a5bf47d5324f401d0291 100644
+--- a/src/panfrost/lib/kmod/kbase_kmod.c
++++ b/src/panfrost/lib/kmod/kbase_kmod.c
+@@ -1682,6 +1682,15 @@ kbase_kmod_bo_import_host(struct pan_kmod_dev *dev, void *host_ptr,
+    const uint64_t page_size = 4096;
+    static int imp_logs;
+ 
++   /* Nothing Phone (2a): a host-pointer import that kbase takes (CPU-cached,
++    * patch 0011) tripled the frame time of swipes: the GPU then reads and
++    * writes the guest's pages in place, CPU-cached and not IO-coherent, and
++    * every submission flushes and every completion invalidates the ranges it
++    * reaches. Refused before 0011, those pages went as copies in the runtime's
++    * own Shared memory, which paced better. Decline the import here, before
++    * any ioctl, so the caller falls back to that copy as before. */
++   return NULL;
++
+    struct kbase_kmod_bo *kbase_bo = pan_kmod_dev_alloc(dev, sizeof(*kbase_bo));
+    if (!kbase_bo)
+       return NULL;
