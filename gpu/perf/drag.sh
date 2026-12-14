@@ -8,8 +8,9 @@
 # the glass for the panel's layer, and the GPU's clock and load.
 # The drags go through Android's own input, as a finger's do: only then does this vendor's
 # SurfaceFlinger refresh above 60 Hz. That takes root (`su`; adb's shell may not inject
-# input on this phone). The swipes' coordinates are for a 1220 x 2656 screen, the Settings
-# icon's place for the Home Screen as a new Data volume lays it out.
+# input on this phone). The swipes' coordinates are for a 1220 x 2656 screen and are scaled to
+# this phone's (`wm size`), the Settings icon's place for the Home Screen as a new Data volume
+# lays it out.
 # IDROID_TARGET (scripts/device.sh) says whose system: the log read is that one's (app: the
 # app's files/ikernel.log, which has the swaps when files/ikernel.args says `--log` and
 # `frames`, as after boot-wait.sh).
@@ -40,6 +41,25 @@ swipe='swipe() {
   dumpsys window | grep -aF mCurrentFocus= | grep -qF " dev.idroid.panel/" || exit 1
   input swipe "$@" || exit 1
 }'
+# The swipes' coordinates above are for a 1220 x 2656 screen. Scale them to this phone's
+# screen (`wm size`: its override size where one is set, else the physical size), so the same
+# fractions of the screen are swiped on any phone (the Nothing Phone (2a) is 1084 x 2412).
+# DRAG_SCREEN=WxH overrides the size read.
+SCREEN=${DRAG_SCREEN:-$(adb shell wm size 2>/dev/null | tr -d '\r' | awk -F': ' '/Override size/{o=$2} /Physical size/{p=$2} END{print (o != "" ? o : p)}')}
+SW_W=${SCREEN%x*}; SW_H=${SCREEN#*x}
+case "$SW_W$SW_H" in ''|*[!0-9]*) SW_W=1220; SW_H=2656; echo "drag.sh: screen size not read; coordinates as for 1220 x 2656" >&2 ;; esac
+if [ "$SW_W" != 1220 ] || [ "$SW_H" != 2656 ]; then
+  SW=$(printf '%s' "$SW" | awk -v w="$SW_W" -v h="$SW_H" '{
+    for (i = 1; i <= NF; i++) {
+      if ($i == "swipe" && i + 4 <= NF) {
+        printf "swipe %d %d %d %d", int($(i+1) * w / 1220 + 0.5), int($(i+2) * h / 2656 + 0.5), int($(i+3) * w / 1220 + 0.5), int($(i+4) * h / 2656 + 0.5)
+        i += 4
+      } else printf "%s", $i
+      printf "%s", (i < NF ? " " : "")
+    }
+    printf "\n" }')
+  echo "drag.sh: swipes scaled from 1220 x 2656 to ${SW_W} x ${SW_H}" >&2
+fi
 L=$(adb shell "dumpsys SurfaceFlinger --list | grep -a -o 'iDroid panel#[0-9]*' | head -1")
 [ -n "$L" ] || { echo "drag.sh: no panel layer" >&2; exit 1; }
 n0=$(dsh "grep -a -c 'frames:' $IOS_LOG")
