@@ -69,3 +69,6 @@ Next: fix the wait path to get delivery p50 under 5 ms (planned build 556), make
 - Remaining suspects if delivery is still high: kbase sync wait-any loops with `sched_yield` (`panvk_physical_device.c:954`); 20 ms inline wait slices.
 - APK sha256 863b493e18a0456d8d5bf2264baf604c1963fe6f8101bdc9abe9595db68a9491; only `libvulkan_panfrost.so` differs from 555.
 - To check: the frequency log line, non-zero "the GPU ran" in delivery lines, and `frames:` lines with `--log` + `frames` in `files/ikernel.args`.
+
+### 556 result (2026-12-15 4:27 IST)
+On the phone 556 felt worse than 555, and Spotlight and Control Center broke again. Rolled back to 555 (`adb install -r -d`). The timestamp frequency fix logged 13 MHz correctly; the timeline wait-any port (vk_sync_timeline_wait_many) is the likely regression. Next: revert only the wait-any part and keep the frequency fix.
