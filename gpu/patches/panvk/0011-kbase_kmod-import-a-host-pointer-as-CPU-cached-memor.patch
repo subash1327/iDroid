@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Subash R <subash1327@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:30:37 +0530
+Subject: [PATCH] kbase_kmod: import a host pointer as CPU-cached memory
+
+kbase_mem_import() refuses a USER_BUFFER import whose flags lack
+BASE_MEM_CACHED_CPU ("USER_BUFFER must be CPU cached") and answers
+-ENOMEM for every refusal. kbase_kmod_bo_import_host asked with the
+protection bits alone, so on such a kbase every host-pointer import
+(VK_EXT_external_memory_host) failed: a Nothing Phone (2a) (Mali-G610
+MC4, kernel 5.15.197) logged "[HOSTIMP] import ... FAILED: Out of memory"
+for 128 KiB and 2 MiB ranges. The caller then falls back to a dma-buf of
+the pages or to a copy.
+
+The pages are mapped write-back cached by the caller, so the import is
+CPU cached; the BO keeps WB_MMAP, which routes its flushes through
+pan_kmod_queue_bo_map_sync().
+
+Upstream-Status: Pending
+Signed-off-by: Subash R <subash1327@users.noreply.github.com>
+---
+ src/panfrost/lib/kmod/kbase_kmod.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
+index e9b30f7614ee7a641882e510e221ad40ac8282f5..0154e4ce387deadad3e4c13048a28624d62060c7 100644
+--- a/src/panfrost/lib/kmod/kbase_kmod.c
++++ b/src/panfrost/lib/kmod/kbase_kmod.c
+@@ -1695,8 +1695,11 @@ kbase_kmod_bo_import_host(struct pan_kmod_dev *dev, void *host_ptr,
+ 
+    union kbase_ioctl_mem_import req = {
+       .in = {
++         /* kbase refuses a USER_BUFFER import without BASE_MEM_CACHED_CPU
++          * ("USER_BUFFER must be CPU cached"), answering -ENOMEM. */
+          .flags = BASE_MEM_PROT_CPU_RD | BASE_MEM_PROT_CPU_WR |
+-                  BASE_MEM_PROT_GPU_RD | BASE_MEM_PROT_GPU_WR,
++                  BASE_MEM_PROT_GPU_RD | BASE_MEM_PROT_GPU_WR |
++                  BASE_MEM_CACHED_CPU,
+          .phandle = (uintptr_t)&user_buf,
+          .type = BASE_MEM_IMPORT_TYPE_USER_BUFFER,
+       },
