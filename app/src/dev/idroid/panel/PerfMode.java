@@ -12,7 +12,7 @@ import java.util.concurrent.Executors;
 
 /**
  * Performance mode (root): while the panel is in front, through su, cached background apps are
- * killed (am kill-all) and iDroid's own processes (the app, gpu-host, every libikernel.so) are
+ * killed (am kill-all), other background app processes are asked to release memory (am send-trim-memory, never system, launcher, keyboard or Magisk), and iDroid's own processes (the app, gpu-host, every libikernel.so) are
  * put in the top-app cpuset with oom_score_adj -800, and the top-app group gets a uclamp floor.
  * Everything changed is recorded by the script and put back on pause, on exit, and, if the app
  * died first, at the next start. Off unless su answers; on by default on the Nothing Phone (2a).
@@ -48,6 +48,33 @@ final class PerfMode {
         "top_cpuset() {",
         "  for d in /dev/cpuset/top-app /sys/fs/cgroup/cpuset/top-app; do",
         "    [ -e \"$d/tasks\" ] && { echo \"$d\"; return; }",
+        "  done",
+        "}",
+        "",
+        "protected_proc() {",
+        "  # Never touch system_server, the launcher, the keyboard, Magisk, or anything persistent.",
+        "  case \"$1\" in",
+        "    \"\"|system_server|*systemui*|*launcher*|*home*|*inputmethod*|*.ime*|*latin*|*keyboard*|*magisk*|*zygote*|surfaceflinger|init) return 0 ;;",
+        "  esac",
+        "  return 1",
+        "}",
+        "",
+        "trim() {",
+        "  uid=$1",
+        "  # Processes that are not cached (services, previous apps) are asked to release memory",
+        "  # instead of being killed. Only app uids (>= 10000) are asked.",
+        "  for p in /proc/[0-9]*; do",
+        "    pid=${p#/proc/}",
+        "    u=$(stat -c %u \"$p\" 2>/dev/null) || continue",
+        "    [ \"$u\" -ge 10000 ] 2>/dev/null || continue",
+        "    [ \"$u\" = \"$uid\" ] && continue",
+        "    adj=$(cat \"$p/oom_score_adj\" 2>/dev/null) || continue",
+        "    [ \"$adj\" -ge 500 ] 2>/dev/null || continue",
+        "    cmd=$(tr '\\0' ' ' < \"$p/cmdline\" 2>/dev/null)",
+        "    cmd=${cmd%% *}",
+        "    protected_proc \"$cmd\" && continue",
+        "    case \"$cmd\" in *.*) ;; *) continue ;; esac",
+        "    am send-trim-memory \"$pid\" RUNNING_CRITICAL >/dev/null 2>&1",
         "  done",
         "}",
         "",
@@ -107,6 +134,7 @@ final class PerfMode {
         "    # Cached background apps are killed. am kill-all leaves foreground, visible,",
         "    # perceptible, persistent and system processes alone.",
         "    am kill-all >/dev/null 2>&1",
+        "    trim \"$2\"",
         "    pin \"$2\"",
         "    ( echo $$ > \"$S/loop\"; while [ -d \"$S\" ]; do sleep 5; [ -d \"$S\" ] && pin \"$2\"; done ) >/dev/null 2>&1 &",
         "    ;;",
