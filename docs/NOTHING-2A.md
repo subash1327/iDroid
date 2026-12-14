@@ -61,3 +61,11 @@ Next: fix the wait path to get delivery p50 under 5 ms (planned build 556), make
 
 ## Safety notes
 - Never uninstall `dev.idroid.panel` without first moving `files` and `shared_prefs` to `/data/data/.idroid-keep*` (not `/data/local/tmp`: EXDEV copy, 128 GB sparse disk).
+
+## Build 556 (built, pending phone test)
+- Finding: the "delivery" p50 27-63 ms numbers are unreliable. `kbase_kmod.c:492` sets `timestamp_frequency = 0`, so PanVK reports `timestampPeriod` 0, metal2vulkan (`times.rs`) turns every GPU span into 0 and places GPU end at GPU start; gpu-host `note_delivery` therefore measures from GPU start (includes queueing and GPU work).
+- Fix 1: kbase measures the GPU timestamp frequency at startup via `KBASE_IOCTL_GET_CPU_GPU_TIMEINFO` (two samples 20 ms apart, rounded to 13/19.2/24/26/38.4 MHz). Log: `kbase: GPU timestamp frequency N Hz`.
+- Fix 2: event-driven wait-any for emulated timeline semaphores (`vk_sync_timeline_wait_many`, ported from mali-panvk PR #42) replaces a busy spin in `vk_sync.c` used by the completion thread.
+- Remaining suspects if delivery is still high: kbase sync wait-any loops with `sched_yield` (`panvk_physical_device.c:954`); 20 ms inline wait slices.
+- APK sha256 863b493e18a0456d8d5bf2264baf604c1963fe6f8101bdc9abe9595db68a9491; only `libvulkan_panfrost.so` differs from 555.
+- To check: the frequency log line, non-zero "the GPU ran" in delivery lines, and `frames:` lines with `--log` + `frames` in `files/ikernel.args`.
