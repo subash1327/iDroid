@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Subash <subash@local>
+Date: Tue, 15 Dec 2026 03:52:36 +0530
+Subject: [PATCH] platform: on PanVK, keep surface shapes on optimal images
+ unless IDROID_SURFACES_OPTIMAL=0 (Nothing Phone 2a)
+
+A surface shape in place over its pages is a linear image; a shape on the
+platform's own image is optimally tiled, AFBC where PanVK takes it. On the
+Mali-G610 MC4 a home-screen swipe takes about 85 ms from swap to picture.
+On PanVK, shapes now stay on their own images by default; IDROID_SURFACES_OPTIMAL=0
+restores shapes in place, =1 asks for optimal images on any driver.
+---
+ crates/reims-vgpu/src/platform/rt.rs | 21 +++++++++++++++++++++
+ 1 file changed, 21 insertions(+)
+
+diff --git a/crates/reims-vgpu/src/platform/rt.rs b/crates/reims-vgpu/src/platform/rt.rs
+index b7980cc36fe0d2d2c60d6cf87a273d6d525aec7b..9fba29f7076530fb71aa73a33da2f89a9629a898 100644
+--- a/crates/reims-vgpu/src/platform/rt.rs
++++ b/crates/reims-vgpu/src/platform/rt.rs
+@@ -178,6 +178,14 @@ impl ApiPlatform for RtPlatform {
+     /// so there a surface's shape lies in place over its pages where it may, the import of the
+     /// pages kept while one does (`graphics::decode::surface_cache`'s `shapes`, "In place").
+     fn shapes_in_place(&self, device: &<Self as Platform>::Device) -> bool {
++        // Nothing Phone (2a), PanVK: a shape in place over its surface's pages is a linear
++        // image, and on a Mali tiler a linear render target writes and loads its tiles without
++        // AFBC or u-interleaving. IDROID_SURFACES_OPTIMAL=1 keeps every shape on the platform's
++        // own image (optimal tiling, AFBC where PanVK takes it), filled from and downloaded to
++        // the pages by copies; unset, as before.
++        if optimal_surfaces() {
++            return false;
++        }
+         device.rt().has_unified_memory()
+     }
+ 
+@@ -296,3 +304,16 @@ fn lease_guest_ram(map: &MemoryMap) -> Box<dyn Any + Send + Sync> {
+     });
+     Box::new((reims_vgpu_vulkan::os::lease_guest_memory(files), held))
+ }
++
++/// Whether no shape lies in place over its surface's pages: IDROID_SURFACES_OPTIMAL=1 asks for
++/// it, =0 keeps shapes in place; unset, it is on where the app loads PanVK
++/// (IDROID_VULKAN_DRIVER_NAME names libvulkan_panfrost.so).
++fn optimal_surfaces() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *ON.get_or_init(|| match std::env::var_os("IDROID_SURFACES_OPTIMAL") {
++        Some(v) if v == "1" => true,
++        Some(v) if v == "0" => false,
++        _ => std::env::var_os("IDROID_VULKAN_DRIVER_NAME")
++            .is_some_and(|name| name.to_string_lossy().contains("panfrost")),
++    })
++}
