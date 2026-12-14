@@ -70,7 +70,9 @@ if [ -f build/gpu/host/bin/gpu-host ] && { [ -d build/gpu/bundle/reims-graphics.
   fi
   (cd "$O" && zip -q -r base.apk lib/arm64-v8a/libgpuhost.so lib/arm64-v8a/libreims_vgpu.so \
     lib/arm64-v8a/libreims_vgpu_compile.so $GPU_ASSETS)
-  # The Vulkan adapter works with the system driver even in builds without Mesa.
+  # The shim and the Vulkan adapter (which works with the system driver even in builds without
+  # Mesa), and Turnip / PanVK where built (scripts/build-gpu.sh driver, shim and panvk), which the
+  # host takes where the device's own driver is below the floor (app/src/.../Gpu.java).
   if [ -f build/gpu/driver/libidroid_vulkan.so ]; then
     cp build/gpu/driver/*.so "$O/lib/arm64-v8a/"
     DRIVER_LIBS="$(cd build/gpu/driver && ls *.so | sed 's|^|lib/arm64-v8a/|')"
@@ -111,10 +113,15 @@ if command -v go >/dev/null; then
 else
   echo "build-apk.sh: no Go: the app cannot prepare a downloaded firmware"
 fi
-# Both the standalone shim and a full driver build carry license notices.
+# The licenses of the shim and libadrenotools, of Turnip, and of PanVK, where the package carries them (above).
 if [ -f "$O/lib/arm64-v8a/libidroid_vulkan.so" ]; then
   mkdir -p "$O/assets"
-  cat build/gpu/driver/LICENSES.txt >> "$O/assets/NOTICES.txt"
+  if [ -f build/gpu/driver/LICENSES.txt ]; then
+    cat build/gpu/driver/LICENSES.txt >> "$O/assets/NOTICES.txt"
+  fi
+  if [ -f "$O/lib/arm64-v8a/libvulkan_panfrost.so" ] && [ -f build/gpu/driver/LICENSES-panvk.txt ]; then
+    cat build/gpu/driver/LICENSES-panvk.txt >> "$O/assets/NOTICES.txt"
+  fi
   (cd "$O" && zip -q base.apk assets/NOTICES.txt)
 fi
 if [ -f build/camera/ISP.mediacapture ]; then

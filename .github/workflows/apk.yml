@@ -1,6 +1,7 @@
 # Builds the Android app with every part (ikernel, fwprep, the GPU path, the speaker's driver,
-# the IPA installer and DNS bridge), as scripts/build-*.sh do by hand, and keeps it as the run's
-# artifact. A tag v* also puts it on that tag's release: a release made here is the latest at
+# the IPA installer and DNS bridge) on a Mac, as scripts/build-*.sh do by hand, and keeps it as the run's
+# artifact. PanVK, the Mali's driver where the device's own is below the floor, is built first
+# on Linux (Mesa's build tools, mesa_clc among them, want LLVM's and libclc's Linux packages). A tag v* also puts it on that tag's release: a release made here is the latest at
 # once (not a pre-release), which the app's check for new versions offers (UpdateCheck.java).
 #
 # A build of main (a push, or a run by hand) is the beta: the pre-release "beta", its tag
@@ -131,11 +132,57 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # PanVK over kbase (scripts/build-gpu.sh panvk), in a Debian 13 container, whose LLVM 19, libclc
+  # and SPIR-V LLVM translator packages build Mesa's tools for this machine as they are written
+  # (docs/gpu/mali-g610-panvk.md); the NDK is the runner's. Kept, and not built again where
+  # neither its pin, its patches nor what builds it changed.
+  panvk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        id: panvk
+        with:
+          path: build/gpu/driver
+          key: panvk-${{ hashFiles('gpu/sources.lock', 'gpu/patches/panvk/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/env.sh', '.github/workflows/apk.yml') }}
+      - name: NDK
+        if: steps.panvk.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;29.0.14206865" > /dev/null
+          test -d "$ANDROID_HOME/ndk/29.0.14206865"
+      - name: Sources
+        if: steps.panvk.outputs.cache-hit != 'true'
+        run: scripts/gpu-sources.sh panvk
+      - name: PanVK
+        if: steps.panvk.outputs.cache-hit != 'true'
+        run: |
+          docker run --rm -v "$PWD:/w" -v "$ANDROID_HOME/ndk/29.0.14206865:/ndk:ro" -w /w \
+            -e ANDROID_NDK=/ndk debian:trixie bash -c '
+              set -e
+              apt-get update -qq
+              apt-get install -y -qq --no-install-recommends ca-certificates git python3 \
+                python3-mako python3-yaml python3-packaging meson ninja-build pkgconf bison flex \
+                clang llvm llvm-19-dev libclang-19-dev libclang-cpp19-dev libclc-19-dev \
+                libllvmspirvlib-19-dev spirv-tools glslang-tools libdrm-dev libelf-dev \
+                libexpat1-dev libzstd-dev zlib1g-dev > /dev/null
+              git config --global --add safe.directory "*"
+              scripts/build-gpu.sh panvk
+              chown -R '"$(id -u):$(id -g)"' build work'
+          ls -l build/gpu/driver
+      - uses: actions/upload-artifact@v7
+        with:
+          name: panvk
+          path: |
+            build/gpu/driver/libvulkan_panfrost.so
+            build/gpu/driver/LICENSES-panvk.txt
+          if-no-files-found: error
+
   build:
-    needs: [ios-kept, ios]
+    needs: [ios-kept, ios, panvk]
     # ios skipped is the kept parts found; without this a skipped need skips this.
     if: >-
-      !cancelled() && needs.ios-kept.result == 'success'
+      !cancelled() && needs.ios-kept.result == 'success' && needs.panvk.result == 'success'
       && (needs.ios.result == 'success' || needs.ios.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -275,6 +322,11 @@ jobs:
           python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
           PATH="$HOME/.local/bin:$PATH" scripts/build-gpu.sh driver
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: panvk
+          path: build/gpu/driver
+
       - name: Signing key
         id: key
         env:
@@ -296,6 +348,9 @@ jobs:
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
           if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
+          # PanVK with its licenses (the panvk job).
+          unzip -l build/apk/idroid.apk | grep -q 'lib/arm64-v8a/libvulkan_panfrost.so$'
+          unzip -p build/apk/idroid.apk assets/NOTICES.txt | grep -q '^== Mesa .* with PanVK on kbase'
           echo "version=$(sed -n 's/^build-apk.sh: version \([^ ]*\) .*/\1/p' build/apk.log)" >> "$GITHUB_OUTPUT"
           NAME=iDroid-${GITHUB_REF_NAME//\//-}
           [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
