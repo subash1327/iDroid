@@ -1,0 +1,37 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Subash R <subash1327@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:30:00 +0000
+Subject: [PATCH] kbase: measure the GPU timestamp frequency only when asked
+
+A non-zero timestampPeriod makes metal2vulkan write a timestamp query on
+every command buffer. On Mali CSF that splits tiler work. Build 557 left
+the measurement on unless IDROID_GPU_TIMESTAMPS=0 and home-screen swipes
+fell to about 9-10 fps; the same query-free path as build 555 (frequency
+left at 0) was the one that drew icons and ran nearer 20 fps. Measure
+only when IDROID_GPU_TIMESTAMPS=1, so a trace still gets real GPU times.
+
+The timeline wait-any port stays out (build 556).
+
+Upstream-Status: Inappropriate [iDroid Nothing Phone (2a)]
+Signed-off-by: Subash R <subash1327@users.noreply.github.com>
+---
+ src/panfrost/lib/kmod/kbase_kmod.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/panfrost/lib/kmod/kbase_kmod.c b/src/panfrost/lib/kmod/kbase_kmod.c
+index bd2f4c9..c1a0e77 100644
+--- a/src/panfrost/lib/kmod/kbase_kmod.c
++++ b/src/panfrost/lib/kmod/kbase_kmod.c
+@@ -483,9 +483,10 @@ kbase_dev_query_props(struct kbase_kmod_dev *kbase_dev,
+     * gpu-host's "delivery" line measures from the GPU's start.  The timestamp is
+     * the system counter.  KBASE_IOCTL_GET_CPU_GPU_TIMEINFO returns it with the
+     * kernel's monotonic time; two readings give its rate. */
+-   /* IDROID_GPU_TIMESTAMPS=0 leaves the frequency 0, as before this change. */
++   /* Off unless IDROID_GPU_TIMESTAMPS=1. Frequency 0 is build 555: no per-command
++    * timestamp queries. =1 is how a swipe is timed (M2V_TRACE_PASSES, "the GPU ran"). */
+    const char *idroid_ts = getenv("IDROID_GPU_TIMESTAMPS");
+-   if (props->gpu_can_query_timestamp && !(idroid_ts && !strcmp(idroid_ts, "0"))) {
++   if (props->gpu_can_query_timestamp && idroid_ts && !strcmp(idroid_ts, "1")) {
+       union kbase_ioctl_get_cpu_gpu_timeinfo a = {
+          .in.request_flags = BASE_TIMEINFO_TIMESTAMP_FLAG | BASE_TIMEINFO_MONOTONIC_FLAG,
+       };
