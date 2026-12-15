@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Subash R <subash1327@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 03:30:00 +0000
+Subject: [PATCH] bundle: Mercury's poster can render at one sample
+
+Mali v10 has no 2x sample pattern, so the poster is drawn at 4x and the
+resolve averages four samples. That is four times the fragment work for
+the wallpaper. IDROID_MERCURY_MSAA=1 keeps supportsTextureSampleCount:2
+true (Mercury still sets itself up) but creates the poster's targets and
+pipelines at one sample. Unset, the 4x substitute stays, which is what
+build 555 draws.
+
+Upstream-Status: Inappropriate [iDroid Nothing Phone (2a)]
+Signed-off-by: Subash R <subash1327@users.noreply.github.com>
+---
+ guest/bundle/src/RgfxMetalDevice.mm | 6 ++++++
+ guest/bundle/src/RgfxTexture.h      | 5 +++++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/guest/bundle/src/RgfxMetalDevice.mm b/guest/bundle/src/RgfxMetalDevice.mm
+--- a/guest/bundle/src/RgfxMetalDevice.mm
++++ b/guest/bundle/src/RgfxMetalDevice.mm
+@@ -1194,7 +1194,13 @@ - (instancetype)initWithAcceleratorPort:(mach_port_t)port
+ #if TARGET_OS_IOS
++	// IDROID_MERCURY_MSAA=1: still tell Mercury that two samples exist, but
++	// rgfxRasterSamples turns those targets into one sample (see RgfxTexture.h).
++	const char *mercury = getenv("IDROID_MERCURY_MSAA");
++	if (mercury && mercury[0] == '1' && mercury[1] == '\0' &&
++	    strcmp(getprogname(), "MercuryPosterExtension") == 0)
++		rgfxMercurySingleSample.store(true, std::memory_order_relaxed);
+ 	// Limit this to Mercury: applications reading individual samples or
+ 	// programming sample positions need exactly the count they requested.
+ 	if (!_caps.supportsSampleCount(2) && _caps.supportsSampleCount(4) &&
+ 	    strcmp(getprogname(), "MercuryPosterExtension") == 0)
+ 		rgfxPromotePosterSamples.store(true, std::memory_order_relaxed);
+ #endif
+
+diff --git a/guest/bundle/src/RgfxTexture.h b/guest/bundle/src/RgfxTexture.h
+--- a/guest/bundle/src/RgfxTexture.h
++++ b/guest/bundle/src/RgfxTexture.h
+@@ -29,10 +29,15 @@
+ // One host device per process. Celosia resolves its 2x targets before
+ // sampling them. Where only 4x is available, the pipeline and the
+ // multisample attachments must agree on the physical sample count.
++// IDROID_MERCURY_MSAA=1 draws that poster at one sample instead: Mali
++// shades each wallpaper pixel once. Unset keeps the 4x substitute.
+ inline std::atomic<bool> rgfxPromotePosterSamples{false};
++inline std::atomic<bool> rgfxMercurySingleSample{false};
+ inline uint32_t rgfxRasterSamples(uint32_t count)
+ {
++	if (count == 2 && rgfxMercurySingleSample.load(std::memory_order_relaxed))
++		return 1;
+ 	return count == 2 && rgfxPromotePosterSamples.load(std::memory_order_relaxed) ? 4 : count;
+ }
+ 
+ #import <IOSurface/IOSurfaceRef.h>

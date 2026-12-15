@@ -174,9 +174,23 @@ mkdir -p "$O/assets" && cp LICENSE "$O/assets/LICENSE"
 (cd "$O" && zip -q base.apk assets/LICENSE)
 "$BT/zipalign" -f 4 "$O/base.apk" "$O/aligned.apk"
 # One signing key for every build, so a new build installs over the last one.
-KS=build/debug.keystore
-[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \
-  -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/idroid.apk" "$O/aligned.apk"
+# keys/idroid-debug.p12 is the committed public debug key (alias throwaway, store
+# and key password android). IDROID_KEYSTORE names another file. A key is generated
+# only when neither exists (alias debug, same passwords).
+if [ -n "${IDROID_KEYSTORE:-}" ]; then
+  KS=$IDROID_KEYSTORE
+  [ -f "$KS" ] || { echo "build-apk.sh: IDROID_KEYSTORE $KS is missing"; exit 1; }
+elif [ -f keys/idroid-debug.p12 ]; then
+  KS=keys/idroid-debug.p12
+else
+  KS=build/debug.keystore
+  [ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \
+    -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
+fi
+case "$KS" in
+  *.p12|*.pfx) ALIAS=${IDROID_KEY_ALIAS:-throwaway} ;;
+  *) ALIAS=${IDROID_KEY_ALIAS:-debug} ;;
+esac
+"$BT/apksigner" sign --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass pass:android --key-pass pass:android --out "$O/idroid.apk" "$O/aligned.apk"
 ls -l "$O/idroid.apk"
 echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
