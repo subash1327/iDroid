@@ -6,6 +6,18 @@ final class PhoneDisplay {
     static final String PREFS = "phone-display", WIDTH = "points", SCALE = "scale";
     static final int AUTO = -1;
     static final int[] WIDTHS = {320, 346, 390, 460, 520};
+
+    /**
+     * Pixels per point when Settings has not chosen. The Nothing Phone (2a)'s Mali-G610 MC4
+     * does not keep up with a 3× framebuffer (1170×2532) during home-screen swipes; the
+     * measured configuration is 2× (780×1688). Other phones stay at 3×. {@code hw} is the
+     * hardware, board, device and model strings joined.
+     */
+    static int defaultQuality(String hw) {
+        String s = hw == null ? "" : hw.toLowerCase();
+        if (s.contains("mt6886") || s.contains("pacman") || s.contains("a142")) return 2;
+        return 3;
+    }
     final int points, quality, scale, width, height;
 
     PhoneDisplay(int requested, int quality) {

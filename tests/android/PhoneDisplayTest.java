@@ -19,6 +19,12 @@ public final class PhoneDisplayTest {
                 java.nio.file.Files.deleteIfExists(p);
         }
         if (!new PhoneDisplay(-1, 0).standard()) throw new AssertionError();
+        if (PhoneDisplay.defaultQuality("mt6886") != 2
+                || PhoneDisplay.defaultQuality("Nothing A142") != 2
+                || PhoneDisplay.defaultQuality("Pacman") != 2
+                || PhoneDisplay.defaultQuality(null) != 3
+                || PhoneDisplay.defaultQuality("qcom sun") != 3)
+            throw new AssertionError("default quality");
         if (!new PhoneDisplay(390, 3).mode().equals("1170x2532")) throw new AssertionError();
         if (!new PhoneDisplay(390, 2).mode().equals("780x1688")) throw new AssertionError();
         PhoneDisplay stock = new PhoneDisplay(390, 3);

@@ -486,9 +486,16 @@ final class Gpu {
             Collections.addAll(o, "--system-env", "CA_DISABLE_PRECOMPILED_PIPELINES=1",
                     "--system-env", "CA_DISABLE_COMPRESSED_CG_IMAGES=1");
         }
-        Collections.addAll(o, "--system-env", "RB_DISABLE_GPU=1",
-                "--system-env", "CA_DISABLE_COMPUTE_BLUR=1",
-                "--system-env", "CA_DISABLE_BACKDROP_COMPUTE=1");
+        // files/gpu-flags, one word a line, absent normally. renderbox-gpu draws SwiftUI's
+        // RenderBox on the GPU (widgets); compute-blur uses Core Animation's compute blurs.
+        // Both stay off unless named: RenderBox is Spotlight and Control Center, and the
+        // compute blurs were the slow imageblock path. The 555 boot is the file missing.
+        java.util.Set<String> gpuFlags = new java.util.HashSet<>(Kernel.lines(new File(home, "gpu-flags")));
+        if (!gpuFlags.contains("renderbox-gpu"))
+            Collections.addAll(o, "--system-env", "RB_DISABLE_GPU=1");
+        if (!gpuFlags.contains("compute-blur"))
+            Collections.addAll(o, "--system-env", "CA_DISABLE_COMPUTE_BLUR=1",
+                    "--system-env", "CA_DISABLE_BACKDROP_COMPUTE=1");
         // iOS draws as often as this screen refreshes, up to the rate the system allows.
         // The fastest advertised mode can be above that (a 165 Hz mode on a panel capped
         // at 120 Hz): asking for it makes SurfaceFlinger repeat and drop frames unevenly.
