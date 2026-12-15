@@ -1080,7 +1080,7 @@ class Host {
       for (int spins = 0; data - (produced_ - load64(ring0_submit() + kConsumer)) < pad + message.size();
            spins++) {
         if (load32(ring0_submit() + kConsumerIdle) == 1) write_reg(RGFX_REG_DOORBELL, RGFX_CONTROL_RING_ID);
-        std::this_thread::sleep_for(std::chrono::microseconds(spins < 100 ? 50 : 1000));
+        pause_for_ring(spins);
       }
       if (pad) {
         uint32_t words[2] = {RGFX_MSG_PAD, static_cast<uint32_t>(pad)};
@@ -1142,7 +1142,7 @@ class Host {
         store64(ring0_submit() + kProducer, produced_);
         __atomic_thread_fence(__ATOMIC_SEQ_CST);
         if (load32(ring0_submit() + kConsumerIdle) == 1) write_reg(RGFX_REG_DOORBELL, RGFX_CONTROL_RING_ID);
-        std::this_thread::sleep_for(std::chrono::microseconds(spins < 100 ? 50 : 1000));
+        pause_for_ring(spins);
       }
       if (pad) {
         uint32_t words[2] = {RGFX_MSG_PAD, static_cast<uint32_t>(pad)};
@@ -1454,6 +1454,12 @@ class Host {
     if (c.refusal_cache_hits) {
       all += "; refusal cache hits " + std::to_string(c.refusal_cache_hits);
       c.refusal_cache_hits = 0;
+    }
+    const uint64_t ring_us = ring_wait_us_.exchange(0, std::memory_order_relaxed);
+    if (ring_us) {
+      char extra[64];
+      snprintf(extra, sizeof extra, "; control ring waited %.1f ms", ring_us / 1e3);
+      all += extra;
     }
     if (!all.empty() && !asleep.empty()) all += ";";
     all += asleep;
@@ -3232,6 +3238,22 @@ class Host {
   const uint64_t batch_features_ = g_batch ? kRgfxKextFeatureSubmitBatch | kRgfxKextFeatureQueuePublish : 0;
   uint64_t produced_ = 0;
   uint64_t seqno_ = 0;
+  // Microseconds spent asleep waiting for room on the control ring (0x105 and batches).
+  // Yields are not counted. Printed on the next -v calls line, then cleared.
+  std::atomic<uint64_t> ring_wait_us_{0};
+
+  // The consumer of the control ring is this process. A 1 ms sleep on every spin is what a
+  // burst of selector 0x105 (creates the guest waits for) paid, a few milliseconds a frame.
+  // Yield while the library thread can run, then 50 us, and only then 1 ms if it is stuck.
+  void pause_for_ring(int spins) {
+    if (spins < 40) {
+      sched_yield();
+      return;
+    }
+    const unsigned us = spins < 200 ? 50u : 1000u;
+    std::this_thread::sleep_for(std::chrono::microseconds(us));
+    ring_wait_us_.fetch_add(us, std::memory_order_relaxed);
+  }
 
   // Reclaiming pages can take milliseconds. Keep it off the completion thread's lock_.
   // Take blocks_lock_ before lock_, and never wait for it while holding surface_lock_.
