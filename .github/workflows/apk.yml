@@ -22,9 +22,10 @@
 # that) `ios` is skipped and `build` takes the kept parts. A new image of the Mac runner (its
 # macOS, its Xcode's build) is only met when one of those files next changes.
 #
-# Signing: the repository secret ANDROID_KEYSTORE (build/debug.keystore, base64) signs with the
-# project's key, so a build installs over the last one. Without it (pull requests from forks)
-# a key made for the run signs it; neither a tag nor the beta is released that way.
+# Signing: the repository secret ANDROID_KEYSTORE (build/debug.keystore, base64) signs a
+# release or beta with the project's key. Without that secret, scripts/build-apk.sh signs
+# with the committed public debug key keys/idroid-debug.p12 (IDROID_KEYSTORE overrides it).
+# A key made for the run is used only when neither exists. A tag is not released that way.
 name: APK
 
 on:
@@ -335,11 +336,14 @@ jobs:
           mkdir -p build
           if [ -n "$KEYSTORE" ]; then
             echo "$KEYSTORE" | base64 --decode > build/debug.keystore
+            echo "IDROID_KEYSTORE=build/debug.keystore" >> "$GITHUB_ENV"
             echo "signed=true" >> "$GITHUB_OUTPUT"
           elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
             echo "::error::a release needs the project's key (secret ANDROID_KEYSTORE)"; exit 1
+          elif [ -f keys/idroid-debug.p12 ]; then
+            echo "::notice::signed with the committed debug key keys/idroid-debug.p12"
           else
-            echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
+            echo "::warning::no ANDROID_KEYSTORE secret and no keys/idroid-debug.p12: signed with a key made for this run"
           fi
 
       - name: APK

@@ -12,7 +12,8 @@ Status as of 2026-12-15, build 555 (performance mode). Work in progress.
 - The vendor Mali Vulkan driver lacks `shaderInt64`, so the PanVK route was used (based on upstream PR #1366, Mesa PanVK over kbase).
 - Guest iOS components are reused from the upstream beta APK (commit 3977ca2); no Mac/Xcode build needed.
 - Install: keep firmware, swap the app with root. Later builds via `adb install -r` with the same debug key (`-d` to downgrade).
-- Signing cert SHA-256: 9fe09d10090eb15368f97ae187c487fa3b35ef8780898d619c87809d8746fe5f
+- Signing cert SHA-256 of builds 555 and 557 (machine-local "CN=iDroid debug"): 9fe09d10090eb15368f97ae187c487fa3b35ef8780898d619c87809d8746fe5f
+- From build 558 the APK is signed with the committed public debug key `keys/idroid-debug.p12` (alias `throwaway`, store and key password `android`, cert SHA-256 `0D:DF:63:2A:EA:C0:89:45:CF:EA:D0:02:92:50:78:2F:04:1E:05:D4:3E:6A:D8:8B:F2:C3:8B:F4:60:9C:5E:AA`, CN "THROWAWAY 558 not project key"). Later 558 builds `adb install -r` over each other. Moving from 555 or 557 needs an uninstall and a root data restore, because those APKs used the older machine-local key. This key is public and is not a release key. `IDROID_KEYSTORE` names another file.
 - Skipped upstream PRs: #1260, #1834, #1835, #1832, #1833, #1552, #1829, #1703.
 
 ## Commits on this branch (newest last, after the initial bring-up 2e09b7b..6f9058e)
@@ -119,6 +120,8 @@ What the 555–557 notes measure, checked against the code:
 - `fixed_frag_lph_cph` on format 550 is still refused (`TwoPlaneBlend`). Build 558 does not accept that pipeline. A wrong blend would paint wide-color layers incorrectly, and backboardd aborts when the build fails. The test below watches for that line.
 
 What 558 changes, each reversible:
+
+- The APK is signed with `keys/idroid-debug.p12` (see Approach). Builds 555 and 557 used a different machine-local key, so the first 558 install cannot `adb install -r` over them.
 
 - PanVK measures the timestamp frequency only when `IDROID_GPU_TIMESTAMPS=1` (patch 0014). The default matches 555: no per-command-buffer queries. `=1` is how a swipe is timed.
 - On mt6886 / pacman / A142, rendering quality defaults to 2× when Settings has not chosen. 3× is still in Settings → Rendering quality. An `ikernel.args` `--phone-display` still wins.
