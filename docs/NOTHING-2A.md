@@ -80,3 +80,58 @@ On the phone 556 felt worse than 555, and Spotlight and Control Center broke aga
 - Home icons appear slowly after a cold boot (~2+ min) on 557.
 - Write args files via adb push + su cp (not inline printf through su; the escapes get lost). Restore to 555: `adb install -r -d idroid-nothing-2a-555.apk` and remove files/gpu-host.args and files/ikernel.args.
 - Next: clean noafbc rerun, find the costly passes with M2V_TRACE_PASSES, investigate 0x105 Submit blocking.
+
+## Build 558
+
+What the 555–557 notes measure, checked against the code:
+
+- The window server is already on the GPU when the host is up. `kernel/loader.cpp` puts QuartzCore's software-renderer patch back, and the panel's pictures are the GPU's own buffers (`display_out.hpp` does not copy pixels on the CPU). What is still not the Mali GPU, on purpose, because turning it on has broken a boot or made swipes slower:
+  - SwiftUI's RenderBox (`RB_DISABLE_GPU=1`): widgets and some rounded corners. Framebuffer fetch used to come out black; PanVK's tile-image path is fixed, but Spotlight and Control Center go through RenderBox, so this stays on.
+  - Compressed CG images (`CA_DISABLE_COMPRESSED_CG_IMAGES=1`): the guest would wrap the compressed bytes as a texture in place, which this host cannot do.
+  - Core Animation's blurs (`CA_DISABLE_COMPUTE_BLUR=1`, `CA_DISABLE_BACKDROP_COMPUTE=1`): still GPU render passes. The compute form emulates an imageblock and was the slower one on Adreno. On this GPU the full-screen render-pass blur is a candidate for the 50 ms command buffers; it stays the 555 path until an A/B says otherwise.
+  - Guest pages are copied instead of imported by pointer (reims-vgpu patch 0029). A pointer import kbase accepts is not IO-coherent here and tripled swap-to-picture time.
+  - The swapchain is linear (`CPU_READ_OFTEN`). AFBC on the window buffers was noise or black.
+- Build 556's timeline wait-any stays reverted. It is what broke Spotlight and Control Center.
+- Build 557 turned GPU timestamp queries on for every command buffer (a non-zero `timestampPeriod`). That is the only GPU-path difference from 555. Metal2vulkan writes a query per command buffer, which on Mali CSF splits tiler work. The ~22 fps figure with `IDROID_GPU_TIMESTAMPS=0` was taken before icons had been drawn (they take about two minutes on a cold boot, while pipelines compile); 555 draws those icons with the frequency left at 0, so the queries are not what paints them. They are what made 557 slower than 555.
+- Selector `0x105` is `kRgfxAccelMethodSubmit`: creates and destroys the guest waits for, not the draw submit. While the control ring is full, gpu-host slept 50 µs and then 1 ms per spin. That is the 3–4 ms/frame, on top of the Vulkan object work itself.
+- The app's rendering quality defaults to 3× (1170×2532, about 3.0 MP). The 555 swipe table was taken at `--phone-display 780x1688@2` (about 1.3 MP). At 3× the same fragment work is about 2.25× larger, which lands on the 9–10 fps 557 capture if that run did not force 2×. AFBC stays on: build 554's optimal (AFBC) surfaces beat linear in-place on swap-to-picture, and the `noafbc` 5.8 ms sample was the boot logo.
+
+What 558 changes, each reversible:
+
+- PanVK measures the timestamp frequency only when `IDROID_GPU_TIMESTAMPS=1` (patch 0014). The default matches 555: no per-command-buffer queries. `=1` is how a swipe is timed.
+- On mt6886 / pacman / A142, rendering quality defaults to 2× when Settings has not chosen. 3× is still in Settings → Rendering quality. An `ikernel.args` `--phone-display` still wins.
+- Performance mode, already the default on this phone, also writes `1010000` (1010 MHz, kHz) to `custom_boost_gpu_freq` and puts the old value back. `touch /data/local/tmp/idroid-no-gpu-lock` keeps boost level 1 only.
+- gpu-host yields, then sleeps 50 µs, and uses 1 ms only if the control ring is still full. `-v` adds `control ring waited N ms` on the calls line.
+- `IDROID_MERCURY_MSAA=1` (guest env) draws the wallpaper poster at one sample instead of the 4× substitute. Unset keeps 555's 4× poster.
+
+### On-device test
+
+Build an APK that includes this tree's `libvulkan_panfrost.so`, `libgpuhost.so` and `reims-graphics.bundle` (the Java defaults apply even without those; the timestamp and poster switches do not). Install over 555 with the same debug key: `adb install -r build/apk/idroid.apk`. Force-stop and reopen so the new scale and perf script are the ones that boot.
+
+Do not judge a swipe until the home icons are on screen (about two minutes the first time; the Mesa and metal2vulkan caches are under `files/gpu/.cache`). Spotlight and Control Center should open, and the icons should be the same set as 555.
+
+Leave `files/gpu-host.args` and `files/ikernel.args` absent for the default run. Then:
+
+```sh
+# Clock during swipes. Expect a figure near 1010, and the busy percentage.
+adb shell su -c 'cat /sys/kernel/ged/hal/current_freqency /sys/kernel/ged/hal/gpu_boost_level /sys/kernel/ged/hal/custom_boost_gpu_freq'
+# 8 swipes, as in the table above. iDroid must be in front.
+su -c 'input swipe 921 1206 163 1206 500'   # and back; or gpu/perf/drag.sh home
+adb shell dumpsys SurfaceFlinger --latency 'iDroid panel#N'
+```
+
+`files/ikernel.log` should contain `phone-display` handling of `780x1688@2` (log the ikernel command from the app, or check Settings shows 2× · 780x1688). Expect swipe fps in 555's band or better (about 15–22), not 557's 9–10, with icons visible. gpu-host.log should not contain `kbase: GPU timestamp frequency` on this run.
+
+A/B, one change at a time, icons up, same swipes. Write the args with `adb push` and `su cp` into the app's `files/` (a `printf` piped through `su` drops the escapes). Roll back with `adb install -r -d` of the 555 APK and by deleting `files/gpu-host.args`, `files/ikernel.args` and `/data/local/tmp/idroid-no-gpu-lock`.
+
+1. Timestamps, to name the costly passes. `files/gpu-host.args` (must include `-v`):
+   ```
+   -v
+   --env IDROID_GPU_TIMESTAMPS=1
+   --env M2V_TRACE_PASSES=1
+   ```
+   `files/ikernel.args`: `--log` and `frames`, each on its own line. Expect `kbase: GPU timestamp frequency` near 13000000, delivery lines whose "the GPU ran" is non-zero, and pass lines. A pass near 50 ms is the one to keep; the boot logo is not that pass.
+2. AFBC off, timestamps still on so the same passes can be compared. Add `--env PANVK_DEBUG=noafbc` to `files/gpu-host.args`. Expect the swipe GPU time to drop if AFBC was the tax, and the picture to stay intact (no black glass, no noise). `IDROID_SURFACES_OPTIMAL=0` is the linear-in-place fallback from 554 and was slower; leave it unset.
+3. Poster at one sample. Add to `files/ikernel.args`: `--system-env IDROID_MERCURY_MSAA=1`. The wallpaper should still be there, with harder edges, and its pass should shrink. If the wallpaper is black, remove the line.
+4. GPU clock pin off: `adb shell su -c 'touch /data/local/tmp/idroid-no-gpu-lock'`, force-stop, reopen. If `current_freqency` was not near 1010 MHz with the pin, the GED node did not take kHz and the pin should stay off.
+5. RenderBox on the GPU, or compute blurs, only after the default run is intact. `files/gpu-flags`, one word a line: `renderbox-gpu` omits `RB_DISABLE_GPU=1` (widgets; Spotlight and Control Center draw this way, so stop if either breaks), `compute-blur` omits `CA_DISABLE_COMPUTE_BLUR` and `CA_DISABLE_BACKDROP_COMPUTE` (still the GPU, the imageblock form). Delete the file to return to 555's CPU RenderBox and render-pass blurs. A later `--system-env CA_DISABLE_COMPUTE_BLUR=0` does not turn the blur back on: Core Animation treats the variable as present.
