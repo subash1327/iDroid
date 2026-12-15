@@ -55,8 +55,12 @@ for the same fragment work. No measurement of the 2a has been made.
 - MediaTek gralloc: PanVK's dma-buf and swapchain import patches were written for MediaTek's
   gralloc; check for noise or black frames, and for `acquire fence did not signal` in
   `gpu-host.log`.
-- `dualSrcBlend` is absent from the vendor driver; whether PanVK reports it on v10 decides
-  whether backboardd's `fixed_frag_lph_cph` pipeline is refused (#472).
+- `dualSrcBlend` is absent from the vendor driver. On Mali-G615 that missing feature refuses
+  backboardd's `fixed_frag_lph_cph` (#472). On this PanVK the same pipeline was refused as
+  `TwoPlaneBlend` on attachment format 550 (`RGB10A8_2P_XR10`): the shader blend needs
+  `VK_EXT_rasterization_order_attachment_access`, which this driver does not advertise, and only
+  the multiply blend is lowered without it. backboardd aborts on that refusal
+  ([NOTHING-2A.md](../NOTHING-2A.md)).
 - Frame rate and GPU clock/load, with `gpu/perf/drag.sh` (root; reads MTK's GED nodes), compared
   with #1366's 35 to 45 frames a second for Settings on the MC6. The swipe coordinates in
   `drag.sh` are for a 1220 x 2656 screen.
